@@ -6,14 +6,9 @@
 /* ==========================================================================
    1. SEGURANÇA, CONEXÃO E CACHE DO DOM
    ========================================================================== */
-// REMOVA o "/rest/v1/" do final da URL
-const SUPABASE_URL = "https://qposfoxkszlxdmcrabbx.supabase.co";
-
-// A KEY permanece a mesma
+const SUPABASE_URL = "https://cvvixgkiqljpamvnjzzj.supabase.co";
 const SUPABASE_KEY =
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFwb3Nmb3hrc3pseGRtY3JhYmJ4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2MTU0OTYsImV4cCI6MjA5NDE5MTQ5Nn0.OfGnMWsiiQDQ95XCOEcwPKPgF-YOLIai1ICZuWu2YqY";
-
-// O cliente agora montará a URL corretamente
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN2dml4Z2tpcWxqcGFtdm5qenpqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ0MzkwOTEsImV4cCI6MjA5MDAxNTA5MX0.TfvzM_f-RxbOPIui2EHLYi2i3_dvFjWuE6XzoqQr2WM";
 const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // Cache de Elementos Principais
@@ -32,7 +27,7 @@ const conteudoDashboard = document.getElementById("conteudo-dashboard");
 let chartFaturamento = null;
 let dataCalendario = new Date();
 
-// Autenticação Real e Segura
+
 // Autenticação Inteligente (Resiliente a quedas de internet e PWA em Background)
 async function validarSessaoSegura() {
     // 1. Se o aparelho do barbeiro estiver sem internet (ou reconectando do modo suspensão), aborta a verificação no servidor e confia no cache.
@@ -532,7 +527,7 @@ async function renderizarEstruturaCalendario() {
 
     const priDia = new Date(ano, mes, 1).getDay();
     const diasMes = new Date(ano, mes + 1, 0).getDate();
-    
+
     // Busca os agendamentos do mês para colocar a bolinha indicadora
     const { data: ags } = await _supabase
         .from("agendamentos")
@@ -545,19 +540,19 @@ async function renderizarEstruturaCalendario() {
     for (let i = 0; i < priDia; i++) {
         grade.innerHTML += `<div></div>`;
     }
-    
+
     // 4. Renderiza os dias reais do mês
     for (let dia = 1; dia <= diasMes; dia++) {
         const dIso = `${ano}-${String(mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
         const el = document.createElement("div");
-        
+
         // Aplica a classe base e verifica as marcações
         let classes = "dia-item";
         if (diasComAgenda.has(dIso)) classes += " tem-marcacao";
-        
+
         // Verifica se é o dia de HOJE e adiciona a classe especial
         if (dIso === hojeISO) classes += " hoje";
-        
+
         el.className = classes;
         el.innerText = dia;
         el.onclick = () => selecionarDiaAgenda(dIso, el);
@@ -1864,6 +1859,167 @@ window.gerarTextoMarketing = async function (gatilho) {
     });
 };
 
+/* ==========================================================================
+   ATUALIZAÇÃO V1.08 - Registo de Dispositivos para Push Notifications
+   ========================================================================== */
+
+// Função auxiliar para converter a Chave VAPID exigida pelo Google/Apple
+function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+        outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+}
+
+ // Deixa o botão cinza e bloqueado quando o aparelho já está cadastrado
+function marcarBotaoPushAtivo(btn) {
+    if (!btn) return;
+    btn.innerHTML = '<i class="fas fa-check"></i> Satélite Ligado';
+    btn.style.backgroundColor = "var(--cor-subtexto)";
+    btn.disabled = true;
+}
+
+// Verifica automaticamente ao abrir o app se o aparelho já está salvo no banco
+async function verificarStatusPush() {
+    const btn = document.getElementById("btn-ativar-push");
+    if (!btn || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+
+    try {
+        const registoSW = await navigator.serviceWorker.ready;
+        const subLocal = await registoSW.pushManager.getSubscription();
+        if (!subLocal) return; // Ainda não ativou no navegador, mantém o botão verde
+
+        const endpointLocal = subLocal.toJSON().endpoint;
+        const { data: existentes, error } = await _supabase
+            .from("inscricoes_push")
+            .select("id, subscricao");
+
+        if (error || !existentes) return;
+
+        const jaCadastrado = existentes.some(
+            (item) => item.subscricao?.endpoint === endpointLocal
+        );
+
+        if (jaCadastrado) {
+            marcarBotaoPushAtivo(btn);
+        }
+    } catch (erro) {
+        console.warn("Aviso ao verificar status do Push:", erro);
+    }
+}
+
+window.ativarNotificacoesPush = async function marcarBotaoPushAtivo(btn) {
+    if (!btn) return;
+    btn.innerHTML = '<i class="fas fa-check"></i> Satélite Ligado';
+    btn.style.backgroundColor = "var(--cor-subtexto)";
+    btn.disabled = true;
+}
+
+async function verificarStatusPush() {
+    const btn = document.getElementById("btn-ativar-push");
+    if (!btn || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+
+    try {
+        const registoSW = await navigator.serviceWorker.ready;
+        const subLocal = await registoSW.pushManager.getSubscription();
+        if (!subLocal) return;
+
+        const endpointLocal = subLocal.toJSON().endpoint;
+        const { data: existentes, error } = await _supabase
+            .from("inscricoes_push")
+            .select("id, subscricao");
+
+        if (error || !existentes) return;
+
+        const jaCadastrado = existentes.some(
+            (item) => item.subscricao?.endpoint === endpointLocal
+        );
+
+        if (jaCadastrado) {
+            marcarBotaoPushAtivo(btn);
+        }
+    } catch (erro) {
+        console.warn("Aviso ao verificar status do Push:", erro);
+    }
+}
+
+window.ativarNotificacoesPush = async function () {
+    const btn = document.getElementById("btn-ativar-push");
+    const textoOriginal = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> A ligar satélites...';
+    btn.disabled = true;
+
+    try {
+        if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+            throw new Error("O teu navegador ou telemóvel não suporta notificações Push em segundo plano.");
+        }
+
+        const permissao = await Notification.requestPermission();
+        if (permissao !== "granted") {
+            throw new Error("Permissão negada. Precisas de autorizar as notificações nas definições do telemóvel.");
+        }
+
+        const registoSW = await navigator.serviceWorker.ready;
+        const CHAVE_PUBLICA_VAPID = "BENMhQj0XCqB7EuSHzl4KXSUmGoG5-qnuaBAOgk6_rI8fqmZeo8hNknOFT8v0r3DiSahywwsiLvIs0KCth015no";
+
+        let subscricao = await registoSW.pushManager.getSubscription();
+        if (!subscricao) {
+            subscricao = await registoSW.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(CHAVE_PUBLICA_VAPID),
+            });
+        }
+
+        const subJSON = subscricao.toJSON();
+
+        const { data: existentes, error: errBusca } = await _supabase
+            .from("inscricoes_push")
+            .select("id, subscricao");
+
+        if (errBusca) throw errBusca;
+
+        const registroIgual = existentes?.find(
+            (item) => item.subscricao?.endpoint === subJSON.endpoint
+        );
+
+        if (registroIgual) {
+            if (existentes.length > 1) {
+                await _supabase
+                    .from("inscricoes_push")
+                    .delete()
+                    .neq("id", registroIgual.id);
+            }
+
+            marcarBotaoPushAtivo(btn);
+            alert("✅ As notificações já estão ativas neste dispositivo!");
+            return;
+        }
+
+        if (existentes && existentes.length > 0) {
+            await _supabase.from("inscricoes_push").delete().gt("id", 0);
+        }
+
+        const { error } = await _supabase
+            .from("inscricoes_push")
+            .insert([{ subscricao: subJSON }]);
+
+        if (error) throw error;
+
+        alert("✅ Notificações ativadas com sucesso! Agora podes bloquear o telemóvel e serás avisado.");
+        marcarBotaoPushAtivo(btn);
+
+    } catch (erro) {
+        console.error("Erro ao ativar Push:", erro);
+        alert("Erro: " + erro.message);
+        btn.innerHTML = textoOriginal;
+        btn.disabled = false;
+    }
+};
+
 /* 
 ==========================================================================
    10. UTILITÁRIOS E ARRANQUE DO SISTEMA
@@ -1938,71 +2094,6 @@ Assim que fizer, me envie o comprovante por aqui. Obrigado!`;
 };
 
 /* ==========================================================================
-   ATUALIZAÇÃO V1.10 - Registo de Dispositivos para Push Notifications
-   ========================================================================== */
-
-// Função auxiliar para converter a Chave VAPID exigida pelo Google/Apple
-function urlBase64ToUint8Array(base64String) {
-    const padding = '='.repeat((4 - base64String.length % 4) % 4);
-    const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
-    const rawData = window.atob(base64);
-    const outputArray = new Uint8Array(rawData.length);
-    for (let i = 0; i < rawData.length; ++i) {
-        outputArray[i] = rawData.charCodeAt(i);
-    }
-    return outputArray;
-}
-
-window.ativarNotificacoesPush = async function () {
-    const btn = document.getElementById("btn-ativar-push");
-    const textoOriginal = btn.innerHTML;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> A ligar satélites...';
-    btn.disabled = true;
-
-    try {
-        // 1. Verifica se o navegador suporta a tecnologia
-        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-            throw new Error("O teu navegador ou telemóvel não suporta notificações Push em segundo plano.");
-        }
-
-        // 2. Pede a permissão ao barbeiro (Aparece aquele pop-up "Deseja permitir notificações?")
-        const permissao = await Notification.requestPermission();
-        if (permissao !== 'granted') {
-            throw new Error("Permissão negada. Precisas de autorizar as notificações nas definições do telemóvel.");
-        }
-
-        // 3. Obtém o Service Worker atual
-        const registoSW = await navigator.serviceWorker.ready;
-
-        // COLA A TUA CHAVE PÚBLICA AQUI DENTRO (Não uses a privada!)
-        const CHAVE_PUBLICA_VAPID = "BHU3N0EE3mt78aRtRIhu_UXJsQGj6Ulu_0ZwEj5tgnO6NPIGDtyYaEDkiRP6XDWV93L4Jy2zKfQvhDI3zgil3WU";
-
-        // 4. Cria a subscrição com o servidor do Google/Apple
-        const subscricao = await registoSW.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(CHAVE_PUBLICA_VAPID)
-        });
-
-        // 5. Guarda o "endereço de entrega" (subscrição) no Supabase
-        const { error } = await _supabase
-            .from("inscricoes_push")
-            .insert([{ subscricao: subscricao }]);
-
-        if (error) throw error;
-
-        alert("✅ Notificações ativadas com sucesso! Agora podes bloquear o telemóvel e serás avisado.");
-        btn.innerHTML = '<i class="fas fa-check"></i> Satélite Ligado';
-        btn.style.backgroundColor = "var(--cor-subtexto)"; // Fica cinzento para mostrar que já está ativo
-
-    } catch (erro) {
-        console.error("Erro ao ativar Push:", erro);
-        alert("Erro: " + erro.message);
-        btn.innerHTML = textoOriginal;
-        btn.disabled = false;
-    }
-};
-
-/* ==========================================================================
    10.1 UTILITÁRIOS E MOTOR DE ARRANQUE (ATUALIZAÇÃO FINAL 14/05/2026 - Versão 1.01)
    ========================================================================== */
 
@@ -2054,6 +2145,7 @@ window.addEventListener("load", async () => {
 
     // 5. INICIALIZAÇÃO DE DADOS E PERSISTÊNCIA (ATUALIZADO V1.02 - 16/05/2026)
     await inicializarDadosBarbearia();
+    await verificarStatusPush();
     await recalcularFaturamentoDoDia();
 
     // CORREÇÃO V1.02: Força o sistema a carregar sempre o Dashboard no arranque, limpando a trava antiga
