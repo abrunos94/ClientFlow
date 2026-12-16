@@ -1810,59 +1810,110 @@ window.copiarVagasInteligente = async function (periodo) {
     }
 };
 
-window.gerarTextoMarketing = async function (gatilho) {
-    const btnTexto = document.activeElement; // Pega o botão clicado
-    const textoOriginal = btnTexto.innerHTML;
-    btnTexto.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Gerando...';
+/* ==========================================================================
+   ATUALIZAÇÃO V1.09 - Status & Convites WhatsApp (Dia da Semana e Convite)
+   ========================================================================== */
+const ultimoTemplateSorteado = {};
 
-    // 1. Busca os dados do barbeiro para trocar as tags
-    const { data: p } = await _supabase
-        .from("dados_barbearia")
-        .select("*")
-        .eq("id", 1)
-        .maybeSingle();
-    const nomeBarbeiro = p?.nome_proprietario
-        ? p.nome_proprietario.split(" ")[0]
-        : "Barbeiro";
-    const linkSite = p?.link_site || window.location.origin;
+window.gerarTextoMarketing = async function (tipo, btnElemento = null) {
+    const btn = btnElemento || document.activeElement;
+    const isBotao = btn && btn.tagName === "BUTTON";
+    const textoOriginal = isBotao ? btn.innerHTML : "";
 
-    // 2. Busca TODOS os modelos desse gatilho específico no Supabase
-    const { data: templates, error } = await _supabase
-        .from("templates_marketing")
-        .select("texto_base")
-        .eq("gatilho", gatilho);
-
-    let textoFinal = "";
-
-    // 3. Fallback de Segurança (Se o banco estiver vazio ou der erro)
-    if (error || !templates || templates.length === 0) {
-        console.warn("Banco vazio, usando modelo padrão.");
-        if (gatilho === "escassez")
-            textoFinal = `🚨 *Últimos horários!* O ${nomeBarbeiro} avisou que a agenda está quase lotada. Garanta a sua vaga: ${linkSite}`;
-        else if (gatilho === "urgencia")
-            textoFinal = `🔥 *Precisa de um corte pra hoje?* Corre que ainda dá tempo. Veja os horários: ${linkSite}`;
-        else
-            textoFinal = `⚔️ *Corte de respeito!* Agende com o ${nomeBarbeiro} e garanta o melhor visual. Link: ${linkSite}`;
-    } else {
-        // 4. Sorteia 1 mensagem aleatória dentre as 30 cadastradas
-        const sorteado = templates[Math.floor(Math.random() * templates.length)];
-
-        // 5. Troca as Tags pelas informações reais
-        textoFinal = sorteado.texto_base
-            .replace(/\[NOME\]/g, nomeBarbeiro)
-            .replace(/\[LINK\]/g, linkSite);
+    if (isBotao) {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.innerHTML =
+            '<span class="btn-marketing-topo"><i class="fas fa-spinner fa-spin"></i><span class="btn-marketing-titulo">Gerando mensagem...</span></span>';
     }
 
-    // Trava de segurança para Status (Max 700 chars)
-    if (textoFinal.length > 700)
-        textoFinal = textoFinal.substring(0, 695) + "...";
+    try {
+        // 1. Mapeia automaticamente o dia da semana atual ou a categoria de convites
+        const mapaDias = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
+        const nomesDias = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+        const hojeIndex = new Date().getDay();
 
-    // Copia para a área de transferência
-    navigator.clipboard.writeText(textoFinal).then(() => {
-        btnTexto.innerHTML = textoOriginal;
-        alert(`Gatilho de ${gatilho} copiado e pronto para o WhatsApp! 🚀`);
-    });
+        const chaveBusca = tipo === "dia_semana" ? mapaDias[hojeIndex] : "convite";
+        const labelSucesso = tipo === "dia_semana" ? nomesDias[hojeIndex] : "Convite para Agendar";
+
+        // 2. Busca os dados da barbearia para substituir [NOME] e [LINK]
+        const { data: p } = await _supabase
+            .from("dados_barbearia")
+            .select("nome_empresa, nome_proprietario, link_site")
+            .eq("id", 1)
+            .maybeSingle();
+
+        const nomeBarbearia =
+            p?.nome_empresa?.trim() ||
+            window.dadosBarbeariaGlobal?.nome_empresa?.trim() ||
+            p?.nome_proprietario?.trim() ||
+            "Nossa Barbearia";
+
+        const linkSite =
+            p?.link_site?.trim() ||
+            window.dadosBarbeariaGlobal?.link_site?.trim() ||
+            window.location.origin;
+
+        // 3. Busca os modelos da categoria no Supabase
+        const { data: templates, error } = await _supabase
+            .from("templates_marketing")
+            .select("texto_base")
+            .eq("gatilho", chaveBusca);
+
+        let textoFinal = "";
+
+        if (error || !templates || templates.length === 0) {
+            console.warn(`Sem templates no banco para '${chaveBusca}', usando modelo padrão.`);
+            textoFinal =
+                tipo === "dia_semana"
+                    ? `💈 ${nomesDias[hojeIndex]} combina com visual em dia! Garanta seu horário na ${nomeBarbearia}:\n\n${linkSite}`
+                    : `✂️ Que tal dar aquele trato no visual? Agende seu horário na ${nomeBarbearia}:\n\n${linkSite}`;
+        } else {
+            // 4. Sorteia 1 mensagem evitando repetir a mesma duas vezes seguidas
+            let indice = Math.floor(Math.random() * templates.length);
+            if (templates.length > 1 && indice === ultimoTemplateSorteado[chaveBusca]) {
+                indice = (indice + 1) % templates.length;
+            }
+            ultimoTemplateSorteado[chaveBusca] = indice;
+
+            // 5. Substitui [NOME] (barbearia) e [LINK] (site) sem depender de maiúsculas/minúsculas
+            textoFinal = templates[indice].texto_base
+                .replace(/\[NOME\]/gi, nomeBarbearia)
+                .replace(/\[LINK\]/gi, linkSite);
+        }
+
+        // 6. Trava de segurança para o limite do Status do WhatsApp (700 caracteres)
+        if (textoFinal.length > 700) {
+            textoFinal = textoFinal.substring(0, 695) + "...";
+        }
+
+        // 7. Copia para a área de transferência (com fallback para navegadores mobile)
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(textoFinal);
+        } else {
+            const areaTemp = document.createElement("textarea");
+            areaTemp.value = textoFinal;
+            areaTemp.style.position = "fixed";
+            areaTemp.style.opacity = "0";
+            document.body.appendChild(areaTemp);
+            areaTemp.focus();
+            areaTemp.select();
+            document.execCommand("copy");
+            document.body.removeChild(areaTemp);
+        }
+
+        alert(`Mensagem (${labelSucesso}) copiada e pronta para o WhatsApp! 🚀`);
+    } catch (erro) {
+        console.error("Erro ao gerar texto de marketing:", erro);
+        alert("Não foi possível copiar a mensagem. Tente novamente.");
+    } finally {
+        if (isBotao) {
+            btn.innerHTML = textoOriginal;
+            btn.disabled = false;
+        }
+    }
 };
+
 
 /* ==========================================================================
    ATUALIZAÇÃO V1.08 - Registo de Dispositivos para Push Notifications
@@ -1880,7 +1931,7 @@ function urlBase64ToUint8Array(base64String) {
     return outputArray;
 }
 
- // Deixa o botão cinza e bloqueado quando o aparelho já está cadastrado
+// Deixa o botão cinza e bloqueado quando o aparelho já está cadastrado
 function marcarBotaoPushAtivo(btn) {
     if (!btn) return;
     btn.innerHTML = '<i class="fas fa-check"></i> Satélite Ligado';

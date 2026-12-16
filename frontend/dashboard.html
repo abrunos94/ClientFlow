@@ -313,46 +313,55 @@
         </div>
 
         <div id="area-marketing" class="config-sub-section" style="display: none">
-          <h3><i class="fas fa-bullhorn"></i> Marketing & Vendas</h3>
-          <div class="stat-card" style="border-left: 4px solid #2ecc71; margin-top: 20px;">
-            <p style="margin-bottom: 15px; font-weight: bold; color: #fff;"><i class="fab fa-whatsapp"></i> Divulgar
-              Horários</p>
-            <div class="config-grid-form" style="grid-template-columns: 1fr 1fr; gap: 15px;">
-              <button onclick="copiarVagasInteligente('hoje')" class="btn-principal"
-                style="background: rgba(37, 211, 102, 0.1); color: #25d366; border: 1px solid #25d366; padding: 15px;">
+          <h3><i class="fas fa-bullhorn"></i> Marketing &amp; Vendas</h3>
+
+          <!-- Card 1: Divulgar Horários -->
+          <div class="stat-card marketing-card marketing-card-horarios">
+            <p class="marketing-card-titulo">
+              <i class="fab fa-whatsapp"></i> Divulgar Horários
+            </p>
+            <div class="marketing-horarios-grid">
+              <button type="button" onclick="copiarVagasInteligente('hoje')" class="btn-principal btn-vaga-hoje">
                 <i class="fas fa-calendar-day"></i> Vagas Hoje
               </button>
-              <button onclick="copiarVagasInteligente('amanha')" class="btn-principal"
-                style="background: rgba(52, 152, 219, 0.1); color: #3498db; border: 1px solid #3498db; padding: 15px;">
+              <button type="button" onclick="copiarVagasInteligente('amanha')" class="btn-principal btn-vaga-amanha">
                 <i class="fas fa-calendar-plus"></i> Vagas Amanhã
               </button>
             </div>
           </div>
 
-          <!-- Card 2: Gatilhos Mentais -->
-          <div class="stat-card" style="border-left: 4px solid #f1c40f; margin-top: 20px;">
-            <p style="margin-bottom: 15px; font-weight: bold; color: #fff;">
-              <i class="fas fa-brain"></i> Gatilhos Comerciais
+          <!-- Card 2: Status & Convites WhatsApp (V1.09) -->
+          <div class="stat-card marketing-card marketing-card-status">
+            <p class="marketing-card-titulo">
+              <i class="fas fa-comment-dots"></i> Status &amp; Convites WhatsApp
             </p>
-            <p style="font-size: 0.8rem; color: var(--cor-subtexto); margin-bottom: 15px;">
-              Gera textos persuasivos aleatórios baseados no seu banco de dados.
+            <p class="marketing-card-desc">
+              Gere textos prontos para postar no Status ou convidar clientes diretamente.
             </p>
-            <div class="config-grid-form" style="grid-template-columns: 1fr; gap: 10px;">
-              <button onclick="gerarTextoMarketing('escassez')" class="btn-principal"
-                style="background: #111; border: 1px solid #e67e22; color: #e67e22; padding: 12px; justify-content: flex-start;">
-                <i class="fas fa-hourglass-half" style="width: 25px;"></i> Gatilho: Escassez
+            <div class="marketing-convites-list">
+              <button type="button" onclick="gerarTextoMarketing('dia_semana', this)" class="btn-marketing-status">
+                <span class="btn-marketing-topo">
+                  <i class="fas fa-calendar-check"></i>
+                  <span class="btn-marketing-titulo">Convidar por Dia da Semana</span>
+                </span>
+                <span class="btn-marketing-subtitulo">
+                  Gera mensagem convidativa para o dia de hoje
+                </span>
               </button>
-              <button onclick="gerarTextoMarketing('urgencia')" class="btn-principal"
-                style="background: #111; border: 1px solid #e74c3c; color: #e74c3c; padding: 12px; justify-content: flex-start;">
-                <i class="fas fa-fire" style="width: 25px;"></i> Gatilho: Urgência
-              </button>
-              <button onclick="gerarTextoMarketing('autoridade')" class="btn-principal"
-                style="background: #111; border: 1px solid #9b59b6; color: #9b59b6; padding: 12px; justify-content: flex-start;">
-                <i class="fas fa-crown" style="width: 25px;"></i> Gatilho: Autoridade
+
+              <button type="button" onclick="gerarTextoMarketing('convite', this)" class="btn-marketing-status">
+                <span class="btn-marketing-topo">
+                  <i class="fas fa-envelope-open-text"></i>
+                  <span class="btn-marketing-titulo">Convites para Agendar</span>
+                </span>
+                <span class="btn-marketing-subtitulo">
+                  Mensagens irresistíveis para atrair novos agendamentos
+                </span>
               </button>
             </div>
           </div>
         </div>
+
 
         <div id="area-perfil-barbeiro" class="config-sub-section" style="display: none">
           <h3><i class="fas fa-user-circle"></i> Perfil Profissional</h3>
