@@ -725,3 +725,129 @@ footer {
     width: 100%;
   }
 }
+
+/* =========================================
+   11. AVISOS E BANNERS DE DIAS ESPECIAIS (V1.10)
+   ========================================= */
+.banner-excecao-site {
+  width: 100%;
+  padding: 24px 20px;
+  border-radius: 8px;
+  text-align: center;
+  margin: 10px 0;
+  box-sizing: border-box;
+  border: 2px dashed var(--cor-primaria);
+  background: rgba(184, 134, 75, 0.08);
+}
+
+.banner-excecao-site.ordem_chegada {
+  border-color: var(--cor-primaria);
+  background: rgba(184, 134, 75, 0.08);
+}
+
+.banner-excecao-site.fechado {
+  border-color: var(--cor-erro);
+  background: rgba(255, 71, 87, 0.08);
+}
+
+.banner-excecao-icone {
+  font-size: 1.9rem;
+  margin-bottom: 10px;
+  line-height: 1;
+}
+
+.banner-excecao-site.ordem_chegada .banner-excecao-icone {
+  color: var(--cor-alerta);
+}
+
+.banner-excecao-site.fechado .banner-excecao-icone {
+  color: var(--cor-erro);
+}
+
+.banner-excecao-titulo {
+  color: var(--cor-texto);
+  font-family: var(--fonte-titulos);
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-bottom: 6px;
+}
+
+.banner-excecao-motivo {
+  display: inline-block;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--cor-primaria);
+  margin-bottom: 8px;
+}
+
+.banner-excecao-site.fechado .banner-excecao-motivo {
+  color: var(--cor-erro);
+}
+
+.banner-excecao-texto {
+  color: var(--cor-subtexto);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+/* Faixa informativa compacta acima dos horários (Horário Especial) */
+.banner-excecao-inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin: 8px 0 14px 0;
+  border-radius: 6px;
+  background: rgba(52, 152, 219, 0.1);
+  border: 1px solid rgba(52, 152, 219, 0.45);
+  border-left: 4px solid var(--cor-info);
+  color: var(--cor-texto);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.banner-excecao-inline i {
+  color: var(--cor-info);
+  font-size: 1.05rem;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.banner-excecao-inline strong {
+  color: var(--cor-texto);
+}
+
+.banner-excecao-inline span {
+  color: var(--cor-subtexto);
+  display: block;
+  margin-top: 2px;
+}
+
+/* Botão Confirmar desativado quando o dia não aceita horário marcado */
+.btn-confirmar:disabled {
+  background-color: var(--cor-borda);
+  color: var(--cor-subtexto);
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.btn-confirmar:disabled:hover {
+  background-color: var(--cor-borda);
+}
+
+@media (max-width: 480px) {
+  .banner-excecao-site {
+    padding: 18px 14px;
+  }
+
+  .banner-excecao-titulo {
+    font-size: 0.95rem;
+  }
+
+  .banner-excecao-texto {
+    font-size: 0.84rem;
+  }
+}

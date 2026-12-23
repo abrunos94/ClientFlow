@@ -192,34 +192,181 @@
 
       <section id="configuracoes-section" class="agenda-section" style="display: none">
         <div id="area-expediente" class="config-sub-section" style="display: none;">
-          <h3><i class="fas fa-clock"></i> Configurar Expediente Semanal</h3>
-
-          <div class="stat-card" style="margin-bottom: 20px; border-left: 4px solid var(--cor-primaria);">
-            <label style="display: block; color: var(--cor-subtexto); font-size: 0.85rem; margin-bottom: 8px;">
-              Duração Média por Atendimento (minutos)
-            </label>
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <input type="number" id="cfg-duracao-atendimento" value="30" step="5" min="5"
-                style="width: 80px; background:#111; color:#fff; border:1px solid #333; padding:8px; border-radius:4px;">
-              <span style="color: #fff;">minutos</span>
-            </div>
+          <div class="expediente-header">
+            <h3><i class="fas fa-clock"></i> Configurar Expediente</h3>
+            <p class="expediente-subtitulo">Configurações &gt; Expediente Semanal &amp; Dias Especiais</p>
           </div>
 
-          <p style="color: var(--cor-subtexto); font-size: 0.85rem; margin-bottom: 20px;">
-            Ative os dias de trabalho e defina os turnos.
-          </p>
-
-          <div id="container-dias-expediente"
-            style="display: flex; flex-direction: column; gap: 15px; margin-bottom: 30px;">
-          </div>
-          <div style="margin-top: 40px; padding-top: 25px; border-top: 1px solid rgba(255,255,255,0.05);">
-            <button onclick="salvarNovoExpediente()" class="btn-primario"
-              style="width: 100%; height: 60px; font-size: 1.1rem; font-weight: 700; background-color: var(--cor-primaria); color: #000;">
-              <i class="fas fa-save" style="margin-right: 10px;"></i> SALVAR EXPEDIENTE
+          <!-- Navegação em 2 Abas (V1.10) -->
+          <div class="expediente-tabs" role="tablist">
+            <button type="button" id="tab-btn-semanal" class="expediente-tab-btn active"
+              onclick="alternarAbaExpediente('semanal')" role="tab" aria-selected="true">
+              <i class="fas fa-calendar-week"></i>
+              <span>Expediente Semanal</span>
+            </button>
+            <button type="button" id="tab-btn-especiais" class="expediente-tab-btn"
+              onclick="alternarAbaExpediente('especiais')" role="tab" aria-selected="false">
+              <i class="fas fa-calendar-day"></i>
+              <span>Dias Especiais</span>
+              <span id="badge-qtd-especiais" class="badge-contador-aba">0</span>
             </button>
           </div>
 
+          <!-- ABA 1: Expediente Semanal (Padrão) -->
+          <div id="aba-expediente-semanal" class="expediente-tab-panel">
+            <div class="stat-card" style="margin-bottom: 20px; border-left: 4px solid var(--cor-primaria);">
+              <label for="cfg-duracao-atendimento"
+                style="display: block; color: var(--cor-subtexto); font-size: 0.85rem; margin-bottom: 8px;">
+                Duração Média por Atendimento (minutos)
+              </label>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <input type="number" id="cfg-duracao-atendimento" value="30" step="5" min="5"
+                  style="width: 80px; background:#111; color:#fff; border:1px solid #333; padding:8px; border-radius:4px;">
+                <span style="color: #fff;">minutos</span>
+              </div>
+            </div>
+
+            <p style="color: var(--cor-subtexto); font-size: 0.85rem; margin-bottom: 20px;">
+              Ative os dias de trabalho e defina os turnos.
+            </p>
+
+            <div id="container-dias-expediente"
+              style="display: flex; flex-direction: column; gap: 15px; margin-bottom: 30px;">
+            </div>
+
+            <div style="margin-top: 40px; padding-top: 25px; border-top: 1px solid rgba(255,255,255,0.05);">
+              <button type="button" onclick="salvarNovoExpediente()" class="btn-primario"
+                style="width: 100%; height: 60px; font-size: 1.1rem; font-weight: 700; background-color: var(--cor-primaria); color: #000; border: none; border-radius: 8px; cursor: pointer;">
+                <i class="fas fa-save" style="margin-right: 10px;"></i> SALVAR EXPEDIENTE
+              </button>
+            </div>
+          </div>
+
+          <!-- ABA 2: Dias Especiais & Exceções (V1.10) -->
+          <div id="aba-dias-especiais" class="expediente-tab-panel" style="display: none;">
+            <div class="stat-card excecoes-container-card">
+              <p class="excecoes-intro">
+                Defina datas específicas com funcionamento diferenciado, ordem de chegada ou feriados sem alterar o
+                expediente semanal padrão.
+              </p>
+
+              <div class="excecoes-toolbar">
+                <button type="button" onclick="abrirModalDiaEspecial()" class="btn-principal btn-add-excecao">
+                  <i class="fas fa-plus"></i> Adicionar Dia Especial
+                </button>
+
+                <label class="filtro-passadas-label">
+                  <input type="checkbox" id="toggle-excecoes-passadas" onchange="renderizarListaDiasEspeciais()">
+                  <span>Mostrar datas passadas</span>
+                </label>
+              </div>
+
+              <div id="lista-dias-especiais" class="lista-dias-especiais">
+                <p class="excecoes-vazio">Carregando dias especiais...</p>
+              </div>
+
+              <p class="excecoes-rodape-dica">
+                <i class="fas fa-lightbulb"></i>
+                O site de agendamento dos clientes aplicará essas exceções automaticamente nas datas correspondentes.
+              </p>
+            </div>
+          </div>
         </div>
+        <!-- Modal: Adicionar / Editar Dia Especial (V1.10) -->
+        <div id="modal-dia-especial" class="modal">
+          <div class="modal-content modal-excecao-content">
+            <div class="modal-header">
+              <div>
+                <h2 id="titulo-modal-dia-especial"><i class="fas fa-calendar-plus"></i> Adicionar Dia Especial</h2>
+                <p class="modal-excecao-sub">Configure uma data específica com funcionamento diferenciado.</p>
+              </div>
+              <button type="button" onclick="fecharModalDiaEspecial()" class="btn-fechar-modal">&times;</button>
+            </div>
+
+            <div class="modal-body">
+              <input type="hidden" id="exc-id" value="" />
+
+              <div class="input-group-modal">
+                <label for="exc-data">Data da Exceção</label>
+                <input type="date" id="exc-data" onchange="atualizarDiaSemanaExcecao()" required />
+                <small id="exc-dia-semana-preview" class="exc-helper-text"></small>
+              </div>
+
+              <div class="input-group-modal">
+                <label for="exc-motivo">Nome / Motivo do Evento</label>
+                <input type="text" id="exc-motivo" placeholder="Ex: Véspera de Natal, Feriado Municipal..."
+                  maxlength="80" />
+              </div>
+
+              <div class="input-group-modal">
+                <label>Tipo de Funcionamento</label>
+                <div class="tipos-excecao-grid">
+                  <label class="tipo-excecao-opcao">
+                    <input type="radio" name="exc-tipo" value="fechado" onchange="atualizarCamposModalExcecao()" />
+                    <span class="tipo-excecao-card">
+                      <span class="tipo-excecao-topo">
+                        <i class="fas fa-ban icone-fechado"></i>
+                        <strong>Fechado (Folga / Feriado)</strong>
+                      </span>
+                      <small>Barbearia fechada o dia todo</small>
+                    </span>
+                  </label>
+
+                  <label class="tipo-excecao-opcao">
+                    <input type="radio" name="exc-tipo" value="ordem_chegada" checked
+                      onchange="atualizarCamposModalExcecao()" />
+                    <span class="tipo-excecao-card">
+                      <span class="tipo-excecao-topo">
+                        <i class="fas fa-bolt icone-ordem"></i>
+                        <strong>Ordem de Chegada</strong>
+                      </span>
+                      <small>Atendimento exclusivo por ordem de chegada</small>
+                    </span>
+                  </label>
+
+                  <label class="tipo-excecao-opcao">
+                    <input type="radio" name="exc-tipo" value="horario_especial"
+                      onchange="atualizarCamposModalExcecao()" />
+                    <span class="tipo-excecao-card">
+                      <span class="tipo-excecao-topo">
+                        <i class="fas fa-clock icone-especial"></i>
+                        <strong>Horário Especial</strong>
+                      </span>
+                      <small>Definir turnos diferenciados para este dia</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Turnos dinâmicos (visível apenas para Horário Especial) -->
+              <div id="box-turnos-excecao" class="box-turnos-excecao" style="display: none;">
+                <label class="box-turnos-label">Turnos de Atendimento neste dia</label>
+                <div id="lista-turnos-excecao"></div>
+                <button type="button" onclick="adicionarTurnoExcecao()" class="btn-add-turno-exc">
+                  <i class="fas fa-plus-circle"></i> Adicionar turno
+                </button>
+              </div>
+
+              <div class="input-group-modal">
+                <label for="exc-aviso-site">Aviso no Site (opcional)</label>
+                <input type="text" id="exc-aviso-site"
+                  placeholder="Ex: Véspera de Natal • Atendimento por Ordem de Chegada" maxlength="160" />
+                <small class="exc-helper-text">Mensagem informativa exibida ao cliente ao selecionar esta data.</small>
+              </div>
+
+              <div class="modal-excecao-footer">
+                <button type="button" onclick="fecharModalDiaEspecial()" class="btn-cancelar-modal-exc">
+                  Cancelar
+                </button>
+                <button type="button" id="btn-salvar-excecao" onclick="salvarDiaEspecial()" class="btn-principal">
+                  <i class="fas fa-save"></i> Salvar Dia Especial
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+
 
 
         <div id="area-meta" class="config-sub-section" style="display: none">

@@ -1170,7 +1170,16 @@ window.abrirSubConfig = async function (tipo) {
         if (window.renderizarInterfaceExpediente) {
             window.renderizarInterfaceExpediente(cfg?.horarios_semana || {});
         }
+
+        // V1.10: Abre na aba Semanal e já carrega o contador/lista de Dias Especiais
+        if (window.alternarAbaExpediente) {
+            window.alternarAbaExpediente("semanal");
+        }
+        if (window.carregarDiasEspeciais) {
+            await window.carregarDiasEspeciais();
+        }
     }
+
 
     if (tipo === "servicos" && window.renderizarConfigServicos) {
         await window.renderizarConfigServicos();
@@ -1411,6 +1420,399 @@ window.adicionarTurno = (index) => {
     `;
     container.appendChild(novoTurno);
 };
+
+/* ==========================================================================
+   8.2 DIAS ESPECIAIS & EXCEÇÕES DE EXPEDIENTE (ATUALIZAÇÃO V1.10)
+   ========================================================================== */
+let cacheDiasEspeciais = [];
+
+function escaparHtmlExcecao(texto = "") {
+    return String(texto)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function obterHojeISOExcecao() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function formatarDataExcecao(dataISO) {
+    if (!dataISO) return { dataBr: "", diaSemana: "" };
+    const [ano, mes, dia] = dataISO.split("-").map(Number);
+    const dataObj = new Date(ano, mes - 1, dia);
+    const dataBr = `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${ano}`;
+    const diaSemana = DIAS_NOMES[dataObj.getDay()] || "";
+    return { dataBr, diaSemana };
+}
+
+// Alterna entre a Aba 1 (Semanal) e a Aba 2 (Dias Especiais)
+window.alternarAbaExpediente = function (aba) {
+    const painelSemanal = document.getElementById("aba-expediente-semanal");
+    const painelEspeciais = document.getElementById("aba-dias-especiais");
+    const btnSemanal = document.getElementById("tab-btn-semanal");
+    const btnEspeciais = document.getElementById("tab-btn-especiais");
+
+    const isEspeciais = aba === "especiais";
+
+    if (painelSemanal) painelSemanal.style.display = isEspeciais ? "none" : "block";
+    if (painelEspeciais) painelEspeciais.style.display = isEspeciais ? "block" : "none";
+
+    if (btnSemanal) {
+        btnSemanal.classList.toggle("active", !isEspeciais);
+        btnSemanal.setAttribute("aria-selected", String(!isEspeciais));
+    }
+    if (btnEspeciais) {
+        btnEspeciais.classList.toggle("active", isEspeciais);
+        btnEspeciais.setAttribute("aria-selected", String(isEspeciais));
+    }
+
+    if (isEspeciais && cacheDiasEspeciais.length === 0) {
+        window.carregarDiasEspeciais();
+    }
+};
+
+// Busca todas as exceções no Supabase e atualiza contador + lista
+window.carregarDiasEspeciais = async function () {
+    const listaEl = document.getElementById("lista-dias-especiais");
+    if (listaEl) {
+        listaEl.innerHTML = '<p class="excecoes-vazio"><i class="fas fa-spinner fa-spin"></i> Carregando dias especiais...</p>';
+    }
+
+    try {
+        const { data, error } = await _supabase
+            .from("excecoes_expediente")
+            .select("*")
+            .order("data", { ascending: true });
+
+        if (error) throw error;
+
+        cacheDiasEspeciais = data || [];
+        window.renderizarListaDiasEspeciais();
+    } catch (erro) {
+        console.error("Erro ao carregar dias especiais:", erro);
+        if (listaEl) {
+            listaEl.innerHTML = '<p class="excecoes-vazio" style="color: var(--cor-erro);">Erro ao carregar exceções. Tente recarregar a página.</p>';
+        }
+    }
+};
+
+// Renderiza os cards filtrando datas passadas conforme o checkbox
+window.renderizarListaDiasEspeciais = function () {
+    const listaEl = document.getElementById("lista-dias-especiais");
+    const badgeEl = document.getElementById("badge-qtd-especiais");
+    const mostrarPassadas = document.getElementById("toggle-excecoes-passadas")?.checked || false;
+
+    const hojeISO = obterHojeISOExcecao();
+    const futuras = cacheDiasEspeciais.filter((item) => item.data >= hojeISO);
+
+    if (badgeEl) badgeEl.innerText = futuras.length;
+    if (!listaEl) return;
+
+    const exibidas = mostrarPassadas ? cacheDiasEspeciais : futuras;
+
+    if (exibidas.length === 0) {
+        listaEl.innerHTML = `
+            <p class="excecoes-vazio">
+                Nenhum dia especial programado.<br>
+                Clique em <strong>+ Adicionar Dia Especial</strong> para cadastrar feriados, ordem de chegada ou horários diferenciados.
+            </p>`;
+        return;
+    }
+
+    const configBadges = {
+        fechado: { icone: "fa-ban", label: "Fechado (Feriado)" },
+        ordem_chegada: { icone: "fa-bolt", label: "Ordem de Chegada" },
+        horario_especial: { icone: "fa-clock", label: "Horário Especial" },
+    };
+
+    listaEl.innerHTML = exibidas
+        .map((item) => {
+            const { dataBr, diaSemana } = formatarDataExcecao(item.data);
+            const badge = configBadges[item.tipo] || configBadges.fechado;
+            const isPassada = item.data < hojeISO;
+
+            let resumoFuncionamento = "";
+            if (item.tipo === "fechado") {
+                resumoFuncionamento = "Barbearia fechada • Agendamentos bloqueados";
+            } else if (item.tipo === "ordem_chegada") {
+                resumoFuncionamento = "O dia todo • Sem agendamentos fixos";
+            } else if (item.tipo === "horario_especial") {
+                const turnosTxt = (Array.isArray(item.turnos) ? item.turnos : [])
+                    .map((t) => `${t.inicio} às ${t.fim}`)
+                    .join("  |  ");
+                resumoFuncionamento = turnosTxt ? `Turnos: ${turnosTxt}` : "Horário diferenciado";
+            }
+
+            const detalheTexto = item.aviso_site?.trim()
+                ? `${resumoFuncionamento} • Aviso: "${escaparHtmlExcecao(item.aviso_site.trim())}"`
+                : resumoFuncionamento;
+
+            return `
+                <div class="excecao-card ${isPassada ? "passada" : ""}">
+                    <div class="excecao-card-topo">
+                        <span class="excecao-data-titulo">${dataBr} (${diaSemana})</span>
+                        <span class="excecao-badge ${item.tipo}">
+                            <i class="fas ${badge.icone}"></i> ${badge.label}
+                        </span>
+                    </div>
+                    <div class="excecao-card-corpo">
+                        <div class="excecao-info">
+                            <span class="excecao-motivo">${escaparHtmlExcecao(item.motivo)}</span>
+                            <span class="excecao-detalhe">${detalheTexto}</span>
+                        </div>
+                        <div class="excecao-acoes">
+                            <button type="button" class="btn-exc-editar" onclick="abrirModalDiaEspecial(${item.id})" title="Editar">
+                                <i class="fas fa-pen"></i>
+                            </button>
+                            <button type="button" class="btn-exc-excluir" onclick="excluirDiaEspecial(${item.id})" title="Excluir">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>`;
+        })
+        .join("");
+};
+
+// Abre o modal em modo Criação (sem id) ou Edição (com id)
+window.abrirModalDiaEspecial = function (id = null) {
+    const modal = document.getElementById("modal-dia-especial");
+    if (!modal) return;
+
+    const tituloEl = document.getElementById("titulo-modal-dia-especial");
+    const inputId = document.getElementById("exc-id");
+    const inputData = document.getElementById("exc-data");
+    const inputMotivo = document.getElementById("exc-motivo");
+    const inputAviso = document.getElementById("exc-aviso-site");
+    const listaTurnos = document.getElementById("lista-turnos-excecao");
+
+    if (listaTurnos) listaTurnos.innerHTML = "";
+
+    const registro = id !== null
+        ? cacheDiasEspeciais.find((item) => String(item.id) === String(id))
+        : null;
+
+    if (registro) {
+        if (tituloEl) tituloEl.innerHTML = '<i class="fas fa-edit"></i> Editar Dia Especial';
+        if (inputId) inputId.value = registro.id;
+        if (inputData) inputData.value = registro.data;
+        if (inputMotivo) inputMotivo.value = registro.motivo || "";
+        if (inputAviso) inputAviso.value = registro.aviso_site || "";
+
+        const radio = document.querySelector(`input[name="exc-tipo"][value="${registro.tipo}"]`);
+        if (radio) radio.checked = true;
+
+        if (registro.tipo === "horario_especial" && Array.isArray(registro.turnos) && registro.turnos.length > 0) {
+            registro.turnos.forEach((t, idx) => window.adicionarTurnoExcecao(t.inicio, t.fim, idx === 0));
+        }
+    } else {
+        if (tituloEl) tituloEl.innerHTML = '<i class="fas fa-calendar-plus"></i> Adicionar Dia Especial';
+        if (inputId) inputId.value = "";
+        if (inputData) inputData.value = obterHojeISOExcecao();
+        if (inputMotivo) inputMotivo.value = "";
+        if (inputAviso) inputAviso.value = "";
+
+        const radioPadrao = document.querySelector('input[name="exc-tipo"][value="ordem_chegada"]');
+        if (radioPadrao) radioPadrao.checked = true;
+    }
+
+    window.atualizarDiaSemanaExcecao();
+    window.atualizarCamposModalExcecao();
+    modal.style.display = "block";
+};
+
+window.fecharModalDiaEspecial = function () {
+    const modal = document.getElementById("modal-dia-especial");
+    if (modal) modal.style.display = "none";
+};
+
+window.atualizarDiaSemanaExcecao = function () {
+    const dataISO = document.getElementById("exc-data")?.value;
+    const preview = document.getElementById("exc-dia-semana-preview");
+    if (!preview) return;
+
+    if (!dataISO) {
+        preview.innerText = "";
+        return;
+    }
+    const { dataBr, diaSemana } = formatarDataExcecao(dataISO);
+    preview.innerText = `${diaSemana} • ${dataBr}`;
+};
+
+window.atualizarCamposModalExcecao = function () {
+    const tipo = document.querySelector('input[name="exc-tipo"]:checked')?.value || "ordem_chegada";
+    const boxTurnos = document.getElementById("box-turnos-excecao");
+    const listaTurnos = document.getElementById("lista-turnos-excecao");
+    const inputAviso = document.getElementById("exc-aviso-site");
+
+    if (boxTurnos) {
+        boxTurnos.style.display = tipo === "horario_especial" ? "block" : "none";
+    }
+
+    if (tipo === "horario_especial" && listaTurnos && listaTurnos.children.length === 0) {
+        window.adicionarTurnoExcecao("08:00", "14:00", true);
+    }
+
+    if (inputAviso) {
+        if (tipo === "fechado") {
+            inputAviso.placeholder = "Ex: Feriado • Barbearia fechada neste dia";
+        } else if (tipo === "ordem_chegada") {
+            inputAviso.placeholder = "Ex: Véspera de Natal • Atendimento por Ordem de Chegada";
+        } else {
+            inputAviso.placeholder = "Ex: Plantão especial • Funcionamento em horário diferenciado";
+        }
+    }
+};
+
+window.adicionarTurnoExcecao = function (inicio = "13:00", fim = "18:00", fixo = false) {
+    const lista = document.getElementById("lista-turnos-excecao");
+    if (!lista) return;
+
+    const linha = document.createElement("div");
+    linha.className = "linha-turno-excecao";
+    linha.innerHTML = `
+        <input type="time" class="exc-h-ini" value="${inicio}" required />
+        <span style="color: var(--cor-subtexto);">-</span>
+        <input type="time" class="exc-h-fim" value="${fim}" required />
+        ${!fixo ? '<button type="button" class="btn-remover-turno-exc" onclick="this.parentElement.remove()" title="Remover turno"><i class="fas fa-times-circle"></i></button>' : ""}
+    `;
+    lista.appendChild(linha);
+};
+
+// Salva (cria ou atualiza) com checagem prévia de agendamentos existentes na data
+window.salvarDiaEspecial = async function () {
+    const btn = document.getElementById("btn-salvar-excecao");
+    const idEdicao = document.getElementById("exc-id")?.value.trim();
+    const data = document.getElementById("exc-data")?.value;
+    const motivo = document.getElementById("exc-motivo")?.value.trim();
+    const tipo = document.querySelector('input[name="exc-tipo"]:checked')?.value;
+    const avisoSite = document.getElementById("exc-aviso-site")?.value.trim() || "";
+
+    if (!data) return alert("Selecione a data da exceção.");
+    if (!motivo) return alert("Informe o nome ou motivo do evento (ex: Véspera de Natal).");
+
+    let turnos = [];
+    if (tipo === "horario_especial") {
+        const inis = document.querySelectorAll(".exc-h-ini");
+        const fims = document.querySelectorAll(".exc-h-fim");
+
+        for (let i = 0; i < inis.length; i++) {
+            const ini = inis[i].value;
+            const fim = fims[i].value;
+            if (!ini || !fim) continue;
+            if (ini >= fim) {
+                return alert(`Turno inválido (${ini} - ${fim}): o horário inicial deve ser menor que o final.`);
+            }
+            turnos.push({ inicio: ini, fim: fim });
+        }
+
+        if (turnos.length === 0) {
+            return alert("Adicione pelo menos um turno válido para o Horário Especial.");
+        }
+    }
+
+    const textoOriginal = btn ? btn.innerHTML : "";
+    if (btn) {
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...';
+        btn.disabled = true;
+    }
+
+    try {
+        // Verifica se já existem agendamentos ativos nessa data antes de aplicar a regra
+        const { data: agsDia, error: errAg } = await _supabase
+            .from("agendamentos")
+            .select("id")
+            .eq("data", data)
+            .neq("status", "cancelado");
+
+        if (!errAg && agsDia && agsDia.length > 0) {
+            const { dataBr } = formatarDataExcecao(data);
+            const confirmar = confirm(
+                `⚠️ Atenção: já existe(m) ${agsDia.length} agendamento(s) ativo(s) em ${dataBr}.\n\n` +
+                `Salvar este Dia Especial não cancela os horários já marcados. Deseja continuar mesmo assim?`
+            );
+            if (!confirmar) return;
+        }
+
+        const payload = {
+            data,
+            motivo,
+            tipo,
+            turnos,
+            aviso_site: avisoSite,
+            atualizado_em: new Date().toISOString(),
+        };
+
+        let resposta;
+        if (idEdicao) {
+            resposta = await _supabase
+                .from("excecoes_expediente")
+                .update(payload)
+                .eq("id", idEdicao);
+        } else {
+            resposta = await _supabase
+                .from("excecoes_expediente")
+                .insert([payload]);
+        }
+
+        if (resposta.error) {
+            if (resposta.error.code === "23505") {
+                return alert("Já existe um Dia Especial cadastrado para esta data. Edite o registro existente na lista.");
+            }
+            throw resposta.error;
+        }
+
+        window.fecharModalDiaEspecial();
+        await window.carregarDiasEspeciais();
+        alert(idEdicao ? "Dia Especial atualizado com sucesso! ✅" : "Dia Especial cadastrado com sucesso! ✅");
+    } catch (erro) {
+        console.error("Erro ao salvar Dia Especial:", erro);
+        alert("Erro ao salvar Dia Especial: " + erro.message);
+    } finally {
+        if (btn) {
+            btn.innerHTML = textoOriginal;
+            btn.disabled = false;
+        }
+    }
+};
+
+window.excluirDiaEspecial = async function (id) {
+    const registro = cacheDiasEspeciais.find((item) => String(item.id) === String(id));
+    const { dataBr } = registro ? formatarDataExcecao(registro.data) : { dataBr: "" };
+    const nomeEvento = registro ? `${dataBr} (${registro.motivo})` : "este registro";
+
+    if (!confirm(`Deseja excluir o Dia Especial de ${nomeEvento}?\nO expediente semanal padrão voltará a valer nessa data.`)) {
+        return;
+    }
+
+    try {
+        const { error } = await _supabase
+            .from("excecoes_expediente")
+            .delete()
+            .eq("id", id);
+
+        if (error) throw error;
+
+        await window.carregarDiasEspeciais();
+        alert("Dia Especial removido com sucesso! 🗑️");
+    } catch (erro) {
+        console.error("Erro ao excluir Dia Especial:", erro);
+        alert("Erro ao excluir: " + erro.message);
+    }
+};
+
+// Fecha o modal ao clicar fora dele (sem sobrescrever outros modais)
+window.addEventListener("click", (e) => {
+    const modalExc = document.getElementById("modal-dia-especial");
+    if (modalExc && e.target === modalExc) {
+        window.fecharModalDiaEspecial();
+    }
+});
+
 
 /* ==========================================================================
    9. CMS E GESTÃO DO SITE (EDITAR HOME, MARKETING)
@@ -1710,62 +2112,90 @@ window.uploadMidia = async function (tipo) {
 };
 
 /* ==========================================================================
-   ATUALIZAÇÃO 1.04 - Correção Inteligente de Vagas e Ordem de Chegada
+   ATUALIZAÇÃO V1.10 - Vagas Inteligentes com Precedência de Dias Especiais
    ========================================================================== */
 window.copiarVagasInteligente = async function (periodo) {
     const agora = new Date();
-    const diaSemana = periodo === "hoje" ? agora.getDay() : new Date(agora.getTime() + 86400000).getDay();
-    const dataAlvo = periodo === "hoje"
-        ? agora.toLocaleDateString("en-CA")
-        : new Date(agora.getTime() + 86400000).toLocaleDateString("en-CA");
+    const dataBase = periodo === "hoje" ? agora : new Date(agora.getTime() + 86400000);
+    const diaSemana = dataBase.getDay();
+    const dataAlvo = dataBase.toLocaleDateString("en-CA");
 
-    // Feedback visual no botão
     const btnAtivo = document.activeElement;
-    const textoOriginal = btnAtivo.innerHTML;
-    btnAtivo.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Copiando...';
+    const isBotao = btnAtivo && btnAtivo.tagName === "BUTTON";
+    const textoOriginal = isBotao ? btnAtivo.innerHTML : "";
+    if (isBotao) {
+        btnAtivo.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Copiando...';
+        btnAtivo.disabled = true;
+    }
 
     try {
-        // 1. Busca dados necessários
-        const { data: ocupados } = await _supabase
-            .from("agendamentos")
-            .select("horario")
-            .eq("data", dataAlvo)
-            .neq("status", "cancelado");
+        // 1. Consulta agendamentos, expediente semanal, exceção da data e link do site
+        const [
+            { data: ocupados },
+            { data: config },
+            { data: excecaoDia },
+            { data: p },
+        ] = await Promise.all([
+            _supabase
+                .from("agendamentos")
+                .select("horario")
+                .eq("data", dataAlvo)
+                .neq("status", "cancelado"),
+            _supabase
+                .from("configuracoes")
+                .select("horarios_semana, duracao_atendimento")
+                .eq("id", 1)
+                .single(),
+            _supabase
+                .from("excecoes_expediente")
+                .select("*")
+                .eq("data", dataAlvo)
+                .maybeSingle(),
+            _supabase
+                .from("dados_barbearia")
+                .select("link_site")
+                .eq("id", 1)
+                .maybeSingle(),
+        ]);
 
-        const { data: config } = await _supabase
-            .from("configuracoes")
-            .select("horarios_semana, duracao_atendimento")
-            .eq("id", 1)
-            .single();
+        // 2. Regra de precedência: Dia Especial sobrescreve o Expediente Semanal
+        let turnosDoDia = [];
+        let isOrdemChegada = false;
+        let isFechado = false;
+        let mensagemEspecial = "";
 
-        const { data: p } = await _supabase
-            .from("dados_barbearia")
-            .select("link_site")
-            .eq("id", 1)
-            .maybeSingle();
-
-        // 2. Lógica Inteligente de Interpretação de Turnos (Proteção contra JSON)
-        let vagasDisponiveis = [];
-
-        // Isola a configuração do dia exato
-        const infoDia = config?.horarios_semana?.[String(diaSemana)] || {};
-
-        // Motor de Decisão: Lê tanto o formato antigo (Array) quanto o novo (Objeto SaaS)
-        const turnosDoDia = Array.isArray(infoDia) ? infoDia : (infoDia.turnos || []);
-        const isOrdemChegada = infoDia.ordemChegada === true;
-
-        const intervalo = config?.duracao_atendimento || 30;
-        const horaAtualStr = agora.getHours().toString().padStart(2, "0") + ":" + agora.getMinutes().toString().padStart(2, "0");
-
-        if (isOrdemChegada) {
-            // Se o barbeiro marcou o dia como ordem de chegada, muda a mensagem do marketing
-            vagasDisponiveis.push("💈 Atendimento por *Ordem de Chegada* hoje! Venha direto para a barbearia.");
+        if (excecaoDia) {
+            if (excecaoDia.tipo === "fechado") {
+                isFechado = true;
+                mensagemEspecial = excecaoDia.aviso_site?.trim()
+                    || `🚫 *${excecaoDia.motivo}:* Estaremos fechados neste dia.`;
+            } else if (excecaoDia.tipo === "ordem_chegada") {
+                isOrdemChegada = true;
+                mensagemEspecial = excecaoDia.aviso_site?.trim()
+                    ? `💈 *${excecaoDia.motivo}:* ${excecaoDia.aviso_site.trim()}`
+                    : `💈 *${excecaoDia.motivo}:* Atendimento por *Ordem de Chegada*! Venha direto para a barbearia.`;
+            } else if (excecaoDia.tipo === "horario_especial") {
+                turnosDoDia = Array.isArray(excecaoDia.turnos) ? excecaoDia.turnos : [];
+            }
         } else {
-            // Se tem horários fixos, roda o loop matemático de vagas
-            turnosDoDia.forEach(turno => {
+            const infoDia = config?.horarios_semana?.[String(diaSemana)] || {};
+            turnosDoDia = Array.isArray(infoDia) ? infoDia : (infoDia.turnos || []);
+            isOrdemChegada = infoDia.ordemChegada === true;
+        }
+
+        // 3. Calcula horários livres quando não for fechado nem ordem de chegada
+        const vagasDisponiveis = [];
+        const intervalo = config?.duracao_atendimento || 30;
+        const horaAtualStr =
+            agora.getHours().toString().padStart(2, "0") +
+            ":" +
+            agora.getMinutes().toString().padStart(2, "0");
+
+        if (!isFechado && !isOrdemChegada) {
+            turnosDoDia.forEach((turno) => {
                 let hLoop = turno.inicio;
                 while (hLoop < turno.fim) {
-                    const ocupado = ocupados?.some(a => a.horario.substring(0, 5) === hLoop);
+                    const ocupado = ocupados?.some((a) => a.horario.substring(0, 5) === hLoop);
                     const jaPassou = periodo === "hoje" && hLoop <= horaAtualStr;
 
                     if (!ocupado && !jaPassou) {
@@ -1776,17 +2206,21 @@ window.copiarVagasInteligente = async function (periodo) {
             });
         }
 
-        // 3. Montagem do Texto para o WhatsApp
+        // 4. Monta o texto para o WhatsApp
         const link = p?.link_site || window.location.origin;
-        let texto = `✂️ *VAGAS DE ${periodo.toUpperCase()}*\n\n`;
+        const tituloPeriodo = periodo === "hoje" ? "HOJE" : "AMANHÃ";
+        let texto = `✂️ *VAGAS DE ${tituloPeriodo}*\n\n`;
 
-        if (vagasDisponiveis.length === 0) {
-            texto += "🚫 Agenda lotada ou horários encerrados!";
+        if (isFechado) {
+            texto = `📢 *AVISO DE FUNCIONAMENTO (${tituloPeriodo})*\n\n${mensagemEspecial}`;
         } else if (isOrdemChegada) {
-            // Imprime apenas a frase de ordem de chegada
-            texto += vagasDisponiveis[0];
+            texto += mensagemEspecial || `💈 Atendimento por *Ordem de Chegada* ${periodo}! Venha direto para a barbearia.`;
+        } else if (vagasDisponiveis.length === 0) {
+            texto += "🚫 Agenda lotada ou horários encerrados!";
         } else {
-            // Limita a exibição a 4 horários para não poluir o WhatsApp
+            if (excecaoDia?.tipo === "horario_especial" && excecaoDia.motivo) {
+                texto += `⭐ *${excecaoDia.motivo} (Horário Especial)*\n\n`;
+            }
             const vagasExibidas = vagasDisponiveis.slice(0, 4);
             texto += vagasExibidas.join("\n");
 
@@ -1795,20 +2229,35 @@ window.copiarVagasInteligente = async function (periodo) {
             }
         }
 
-        texto += `\n\n📍 Reserve agora:\n${link}`;
+        texto += `\n\n📍 ${isFechado ? "Acompanhe nossa agenda" : "Reserve agora"}:\n${link}`;
 
-        // Copia para o clipboard
-        await navigator.clipboard.writeText(texto);
+        // 5. Copia para a área de transferência (com fallback mobile)
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(texto);
+        } else {
+            const areaTemp = document.createElement("textarea");
+            areaTemp.value = texto;
+            areaTemp.style.position = "fixed";
+            areaTemp.style.opacity = "0";
+            document.body.appendChild(areaTemp);
+            areaTemp.focus();
+            areaTemp.select();
+            document.execCommand("copy");
+            document.body.removeChild(areaTemp);
+        }
+
         alert(`Vagas de ${periodo} copiadas com sucesso! 🚀`);
-
     } catch (erro) {
         console.error("Erro ao gerar vagas:", erro);
         alert("Erro ao formatar os horários. Verifique as configurações do expediente.");
     } finally {
-        // Restaura o botão
-        btnAtivo.innerHTML = textoOriginal;
+        if (isBotao) {
+            btnAtivo.innerHTML = textoOriginal;
+            btnAtivo.disabled = false;
+        }
     }
 };
+
 
 /* ==========================================================================
    ATUALIZAÇÃO V1.09 - Status & Convites WhatsApp (Dia da Semana e Convite)

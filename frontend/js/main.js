@@ -139,8 +139,47 @@ if (campoTelefone) {
 }
 
 /* ==========================================================================
-   4. LÓGICA DE HORÁRIOS (SLOTS) - ATUALIZADO V1.02 (16/05/2026)
+   4. LÓGICA DE HORÁRIOS (SLOTS) - ATUALIZADO V1.10 (DIAS ESPECIAIS)
    ========================================================================== */
+const labelHorarios = document.getElementById("label-horarios");
+const avisoDiaEspecialSite = document.getElementById("aviso-dia-especial-site");
+
+function escaparHtmlSite(texto = "") {
+    return String(texto)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function definirEstadoBotaoConfirmar(habilitado) {
+    if (!formulario) return;
+    const btn = formulario.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = !habilitado;
+}
+
+function exibirBannerExcecao({ classe, iconeHtml, titulo, motivo = "", texto }) {
+    if (labelHorarios) labelHorarios.style.display = "none";
+    if (avisoDiaEspecialSite) {
+        avisoDiaEspecialSite.style.display = "none";
+        avisoDiaEspecialSite.innerHTML = "";
+    }
+
+    gridHorarios.style.display = "block";
+    gridHorarios.innerHTML = `
+        <div class="banner-excecao-site ${classe}">
+            <div class="banner-excecao-icone">${iconeHtml}</div>
+            <h4 class="banner-excecao-titulo">${titulo}</h4>
+            ${motivo ? `<span class="banner-excecao-motivo">${escaparHtmlSite(motivo)}</span>` : ""}
+            <p class="banner-excecao-texto">${texto}</p>
+        </div>
+    `;
+
+    if (inputHorarioFinal) inputHorarioFinal.value = "";
+    definirEstadoBotaoConfirmar(false);
+}
+
 if (campoData) {
     campoData.addEventListener("change", function () {
         if (!this.value) return;
@@ -156,136 +195,258 @@ function somarMinutos(hora, minutos) {
 }
 
 async function gerarSlots(dataEscolhida) {
+    // Limpa seleção anterior para impedir envio de horário antigo ao trocar a data
+    if (inputHorarioFinal) inputHorarioFinal.value = "";
+    if (avisoDiaEspecialSite) {
+        avisoDiaEspecialSite.style.display = "none";
+        avisoDiaEspecialSite.innerHTML = "";
+    }
+    if (labelHorarios) labelHorarios.style.display = "block";
+
+    gridHorarios.style.display = "block";
     gridHorarios.innerHTML = "<p style='color: var(--cor-subtexto);'>Buscando horários...</p>";
     containerHorarios.style.display = "block";
 
-    // 1. Busca as configurações dinâmicas no banco
-    const { data: config } = await _supabase
-        .from('configuracoes')
-        .select('horarios_semana, duracao_atendimento')
-        .eq('id', 1)
-        .single();
+    try {
+        // 1. Consulta em paralelo: configuração semanal, exceção da data e agendamentos ocupados
+        const [
+            { data: config, error: errCfg },
+            { data: excecaoDia, error: errExc },
+            { data: agendamentosMarcados, error: errAg },
+        ] = await Promise.all([
+            _supabase
+                .from("configuracoes")
+                .select("horarios_semana, duracao_atendimento")
+                .eq("id", 1)
+                .single(),
+            _supabase
+                .from("excecoes_expediente")
+                .select("*")
+                .eq("data", dataEscolhida)
+                .maybeSingle(),
+            _supabase
+                .from("agendamentos")
+                .select("horario")
+                .eq("data", dataEscolhida)
+                .neq("status", "cancelado"),
+        ]);
 
-    const horariosSemana = config?.horarios_semana || {};
-    const duracaoAtendimento = parseInt(config?.duracao_atendimento) || 30;
+        if (errCfg) throw errCfg;
+        if (errExc) console.warn("Aviso ao consultar exceções:", errExc.message);
+        if (errAg) throw errAg;
 
-    // Identifica o dia da semana (0 = Domingo, 1 = Segunda, etc.)
-    const diaSemana = new Date(dataEscolhida + "T00:00:00").getDay();
-    const infoDia = horariosSemana[diaSemana];
+        const horariosSemana = config?.horarios_semana || {};
+        const duracaoAtendimento = parseInt(config?.duracao_atendimento) || 30;
 
-    // INTERCEPTAÇÃO V1.02: Se o dia for marcado como Ordem de Chegada, monta o banner e para
-    if (infoDia && infoDia.ordemChegada === true) {
-        gridHorarios.style.display = "block"; // Altera para block para o banner ocupar 100% da largura
-        gridHorarios.innerHTML = `
-            <div style="background: rgba(206, 158, 98, 0.08); border: 2px dashed #ce9e62; padding: 25px; border-radius: 8px; text-align: center; margin: 10px 0; width: 100%; box-sizing: border-box;">
-                <div style="font-size: 1.8rem; margin-bottom: 8px;">✂️🔥</div>
-                <h4 style="color: #fff; font-size: 1.1rem; margin: 0 0 6px 0; font-family: sans-serif; text-transform: uppercase; letter-spacing: 1px;">Atendimento por Ordem de Chegada</h4>
-                <p style="color: #aaa; font-size: 0.88rem; margin: 0; line-height: 1.4; font-family: sans-serif;">
-                    Neste dia, o atendimento será realizado exclusivamente por <strong style="color: #ce9e62;">Ordem de Chegada</strong>. <br>
-                    Passe na barbearia e garanta seu corte!
-                </p>
-            </div>
-        `;
-        if (inputHorarioFinal) inputHorarioFinal.value = "";
-        return; // Curto-circuito para travar o formulário
-    }
+        // 2. REGRA DE PRECEDÊNCIA V1.10: Dia Especial sobrescreve o Expediente Semanal
+        let turnosDoDia = [];
 
-    // Se não for ordem de chegada, garante o comportamento padrão de Grid para os botões
-    gridHorarios.style.display = "grid";
+        if (excecaoDia) {
+            if (excecaoDia.tipo === "fechado") {
+                const mensagemFechado = excecaoDia.aviso_site?.trim()
+                    ? escaparHtmlSite(excecaoDia.aviso_site.trim())
+                    : "A barbearia estará fechada nesta data. Por favor, escolha outro dia para agendar seu corte.";
 
-    // Trata se o nó do JSON é o array de turnos clássico ou a nova estrutura de objeto
-    const turnosDoDia = Array.isArray(infoDia) ? infoDia : (infoDia?.turnos || []);
-
-    // Se o dia não tiver turnos ativos no objeto JSON, bloqueia o agendamento
-    if (!turnosDoDia || turnosDoDia.length === 0) {
-        gridHorarios.innerHTML = "<p style='grid-column: 1/-1; color: var(--cor-primaria);'>Não funcionamos neste dia.</p>";
-        return;
-    }
-
-    // 2. Busca agendamentos ocupados para filtrar o grid
-    const { data: agendamentosMarcados } = await _supabase
-        .from('agendamentos')
-        .select('horario')
-        .eq('data', dataEscolhida)
-        .neq('status', 'cancelado');
-
-    gridHorarios.innerHTML = "";
-    const agora = new Date();
-    const hojeDataLocal = agora.toLocaleDateString('en-CA');
-    const hojeHoraLocal = agora.getHours().toString().padStart(2, '0') + ":" + agora.getMinutes().toString().padStart(2, '0');
-
-    let slotsGerados = 0;
-
-    // 3. Lógica Multi-Turnos: Percorre cada intervalo definido no Dashboard
-    turnosDoDia.forEach(turno => {
-        let horaLoop = turno.inicio;
-
-        while (horaLoop < turno.fim) {
-            const isOcupado = agendamentosMarcados?.some(a => a.horario.substring(0, 5) === horaLoop);
-            const isPassado = (dataEscolhida === hojeDataLocal) && (horaLoop <= hojeHoraLocal);
-
-            if (!isOcupado && !isPassado) {
-                const slot = document.createElement("div");
-                slot.className = "slot";
-                slot.innerText = horaLoop;
-                slot.onclick = function () {
-                    document.querySelectorAll(".slot").forEach(s => s.classList.remove("selecionado"));
-                    this.classList.add("selecionado");
-                    inputHorarioFinal.value = `${dataEscolhida}|${this.innerText.trim()}`;
-                };
-                gridHorarios.appendChild(slot);
-                slotsGerados++;
+                exibirBannerExcecao({
+                    classe: "fechado",
+                    iconeHtml: '<i class="fas fa-ban"></i>',
+                    titulo: "Barbearia Fechada",
+                    motivo: excecaoDia.motivo,
+                    texto: mensagemFechado,
+                });
+                return;
             }
-            horaLoop = somarMinutos(horaLoop, duracaoAtendimento);
-        }
-    });
 
-    if (slotsGerados === 0) {
-        gridHorarios.innerHTML = "<p style='grid-column: 1/-1;'>Sem horários disponíveis para este dia.</p>";
+            if (excecaoDia.tipo === "ordem_chegada") {
+                const mensagemOrdem = excecaoDia.aviso_site?.trim()
+                    ? escaparHtmlSite(excecaoDia.aviso_site.trim())
+                    : 'Neste dia, o atendimento será realizado exclusivamente por <strong style="color: var(--cor-primaria);">Ordem de Chegada</strong>.<br>Passe na barbearia e garanta seu corte!';
+
+                exibirBannerExcecao({
+                    classe: "ordem_chegada",
+                    iconeHtml: '<i class="fas fa-bolt"></i>',
+                    titulo: "Atendimento por Ordem de Chegada",
+                    motivo: excecaoDia.motivo,
+                    texto: mensagemOrdem,
+                });
+                return;
+            }
+
+            if (excecaoDia.tipo === "horario_especial") {
+                turnosDoDia = Array.isArray(excecaoDia.turnos) ? excecaoDia.turnos : [];
+
+                if (avisoDiaEspecialSite) {
+                    const resumoTurnos = turnosDoDia
+                        .map((t) => `${t.inicio} às ${t.fim}`)
+                        .join(" | ");
+                    const detalheAviso = excecaoDia.aviso_site?.trim()
+                        ? escaparHtmlSite(excecaoDia.aviso_site.trim())
+                        : `Funcionamento diferenciado neste dia (${resumoTurnos}).`;
+
+                    avisoDiaEspecialSite.innerHTML = `
+                        <div class="banner-excecao-inline">
+                            <i class="fas fa-clock"></i>
+                            <div>
+                                <strong>Horário Especial — ${escaparHtmlSite(excecaoDia.motivo)}</strong>
+                                <span>${detalheAviso}</span>
+                            </div>
+                        </div>
+                    `;
+                    avisoDiaEspecialSite.style.display = "block";
+                }
+            }
+        } else {
+            // Fluxo padrão semanal quando não há exceção cadastrada
+            const diaSemana = new Date(dataEscolhida + "T00:00:00").getDay();
+            const infoDia = horariosSemana[diaSemana];
+
+            if (infoDia && infoDia.ordemChegada === true) {
+                exibirBannerExcecao({
+                    classe: "ordem_chegada",
+                    iconeHtml: '<i class="fas fa-bolt"></i>',
+                    titulo: "Atendimento por Ordem de Chegada",
+                    texto: 'Neste dia, o atendimento será realizado exclusivamente por <strong style="color: var(--cor-primaria);">Ordem de Chegada</strong>.<br>Passe na barbearia e garanta seu corte!',
+                });
+                return;
+            }
+
+            turnosDoDia = Array.isArray(infoDia) ? infoDia : (infoDia?.turnos || []);
+        }
+
+        // 3. Caso o dia não tenha turnos ativos, bloqueia o agendamento
+        gridHorarios.style.display = "grid";
+
+        if (!turnosDoDia || turnosDoDia.length === 0) {
+            gridHorarios.innerHTML = "<p style='grid-column: 1/-1; color: var(--cor-primaria);'>Não funcionamos neste dia.</p>";
+            definirEstadoBotaoConfirmar(false);
+            return;
+        }
+
+        // 4. Geração dos slots livres
+        gridHorarios.innerHTML = "";
+        const agora = new Date();
+        const hojeDataLocal = agora.toLocaleDateString("en-CA");
+        const hojeHoraLocal =
+            agora.getHours().toString().padStart(2, "0") +
+            ":" +
+            agora.getMinutes().toString().padStart(2, "0");
+
+        let slotsGerados = 0;
+
+        turnosDoDia.forEach((turno) => {
+            let horaLoop = turno.inicio;
+
+            while (horaLoop < turno.fim) {
+                const isOcupado = agendamentosMarcados?.some((a) => a.horario.substring(0, 5) === horaLoop);
+                const isPassado = dataEscolhida === hojeDataLocal && horaLoop <= hojeHoraLocal;
+
+                if (!isOcupado && !isPassado) {
+                    const slot = document.createElement("div");
+                    slot.className = "slot";
+                    slot.innerText = horaLoop;
+                    slot.onclick = function () {
+                        document.querySelectorAll(".slot").forEach((s) => s.classList.remove("selecionado"));
+                        this.classList.add("selecionado");
+                        inputHorarioFinal.value = `${dataEscolhida}|${this.innerText.trim()}`;
+                    };
+                    gridHorarios.appendChild(slot);
+                    slotsGerados++;
+                }
+                horaLoop = somarMinutos(horaLoop, duracaoAtendimento);
+            }
+        });
+
+        if (slotsGerados === 0) {
+            gridHorarios.innerHTML = "<p style='grid-column: 1/-1;'>Sem horários disponíveis para este dia.</p>";
+            definirEstadoBotaoConfirmar(false);
+        } else {
+            definirEstadoBotaoConfirmar(true);
+        }
+    } catch (erro) {
+        console.error("Erro ao gerar horários:", erro);
+        gridHorarios.style.display = "block";
+        gridHorarios.innerHTML = "<p style='color: var(--cor-erro);'>Não foi possível carregar os horários. Tente novamente.</p>";
+        definirEstadoBotaoConfirmar(false);
     }
 }
 
 /* ==========================================================================
-   5. ENVIO DE AGENDAMENTO E TRANSIÇÃO UX (WHATSAPP)
+   5. ENVIO DE AGENDAMENTO E TRANSIÇÃO UX (WHATSAPP) - V1.10
    ========================================================================== */
 if (formulario) {
     formulario.addEventListener("submit", async (e) => {
         e.preventDefault();
 
         if (!inputHorarioFinal.value) {
-            alert("Por favor, selecione um horário!");
+            alert("Por favor, selecione um horário disponível!");
             return;
         }
 
         const botaoSubmit = formulario.querySelector('button[type="submit"]');
         const textoOriginal = botaoSubmit.innerText;
         botaoSubmit.disabled = true;
-        botaoSubmit.innerText = "Salvando...";
+        botaoSubmit.innerText = "Verificando disponibilidade...";
 
         const [dataS, horaS] = inputHorarioFinal.value.split("|");
         const nomeCliente = document.getElementById("nome").value;
 
-        // OTIMIZAÇÃO: Busca o preço diretamente do Cache (Sem nova requisição)
-        const servicoSelecionado = servicosCache.find(s => s.nome === selectServico.value);
-        const precoReal = servicoSelecionado ? servicoSelecionado.preco : 0;
-
-        const novoAgendamento = {
-            cliente_nome: nomeCliente,
-            telefone: campoTelefone.value,
-            servico: selectServico.value,
-            data: dataS,
-            horario: horaS,
-            status: "Pendente",
-            valor: precoReal
-        };
-
         try {
+            // 0. Trava de segurança em tempo real contra alterações feitas enquanto o site estava aberto
+            const { data: excecaoAtual } = await _supabase
+                .from("excecoes_expediente")
+                .select("*")
+                .eq("data", dataS)
+                .maybeSingle();
+
+            if (excecaoAtual) {
+                if (excecaoAtual.tipo === "fechado" || excecaoAtual.tipo === "ordem_chegada") {
+                    alert(
+                        excecaoAtual.tipo === "fechado"
+                            ? `A barbearia foi marcada como fechada nesta data (${excecaoAtual.motivo}). Escolha outro dia.`
+                            : `Esta data (${excecaoAtual.motivo}) está com atendimento exclusivo por Ordem de Chegada.`
+                    );
+                    botaoSubmit.innerText = textoOriginal;
+                    await gerarSlots(dataS);
+                    return;
+                }
+
+                if (excecaoAtual.tipo === "horario_especial") {
+                    const turnosValidos = Array.isArray(excecaoAtual.turnos) ? excecaoAtual.turnos : [];
+                    const dentroDoTurno = turnosValidos.some((t) => horaS >= t.inicio && horaS < t.fim);
+                    if (!dentroDoTurno) {
+                        alert("O horário de funcionamento desta data foi atualizado. Escolha um dos novos horários disponíveis.");
+                        botaoSubmit.innerText = textoOriginal;
+                        await gerarSlots(dataS);
+                        return;
+                    }
+                }
+            }
+
+            botaoSubmit.innerText = "Salvando...";
+
+            const servicoSelecionado = servicosCache.find((s) => s.nome === selectServico.value);
+            const precoReal = servicoSelecionado ? servicoSelecionado.preco : 0;
+
+            const novoAgendamento = {
+                cliente_nome: nomeCliente,
+                telefone: campoTelefone.value,
+                servico: selectServico.value,
+                data: dataS,
+                horario: horaS,
+                status: "Pendente",
+                valor: precoReal,
+            };
+
             // 1. Salva no banco
-            const { error } = await _supabase.from('agendamentos').insert([novoAgendamento]);
+            const { error } = await _supabase.from("agendamentos").insert([novoAgendamento]);
             if (error) throw error;
 
             // 2. Busca número do barbeiro
-            const { data: infoB } = await _supabase.from('dados_barbearia').select('whatsapp').eq('id', 1).maybeSingle();
+            const { data: infoB } = await _supabase
+                .from("dados_barbearia")
+                .select("whatsapp")
+                .eq("id", 1)
+                .maybeSingle();
 
             if (infoB && infoB.whatsapp) {
                 let numeroBarbeiro = infoB.whatsapp.replace(/\D/g, "");
@@ -293,7 +454,7 @@ if (formulario) {
                     numeroBarbeiro = numeroBarbeiro.substring(2);
                 }
 
-                const dataFormatada = dataS.split('-').reverse().join('/');
+                const dataFormatada = dataS.split("-").reverse().join("/");
                 const textoWhatsApp = `Olá! Acabei de fazer um agendamento pelo site. ✂️\n\n👤 *Nome:* ${nomeCliente}\n💈 *Serviço:* ${novoAgendamento.servico}\n📅 *Data:* ${dataFormatada}\n⏰ *Horário:* ${horaS}h\n\nAguardo as instruções para confirmar meu horário!`;
                 const linkWhatsApp = `https://wa.me/55${numeroBarbeiro}?text=${encodeURIComponent(textoWhatsApp)}`;
 
@@ -301,7 +462,7 @@ if (formulario) {
                 formulario.innerHTML = `
                     <div style="text-align: center; padding: 20px; animation: fadeIn 0.5s ease-in-out;">
                         <i class="fas fa-check-circle" style="font-size: 4rem; color: #25D366; margin-bottom: 15px;"></i>
-                        <h3 style="color: var(--cor-texto); margin-bottom: 10px;">Seu horário foi reservado com sucesso, ${nomeCliente}!</h3>
+                        <h3 style="color: var(--cor-texto); margin-bottom: 10px;">Seu horário foi reservado com sucesso, ${escaparHtmlSite(nomeCliente)}!</h3>
                         <p style="color: var(--cor-subtexto); margin-bottom: 25px; font-size: 1.1rem;">
                             Se desejar, envie uma mensagem ao barbeiro pelo WhatsApp para informar algum detalhe sobre o atendimento ou tirar dúvidas.
                         </p>
@@ -312,7 +473,6 @@ if (formulario) {
                 `;
                 containerHorarios.style.display = "none";
             }
-
         } catch (erro) {
             alert("Erro ao salvar: " + erro.message);
             botaoSubmit.disabled = false;
@@ -320,6 +480,7 @@ if (formulario) {
         }
     });
 }
+
 
 /* ==========================================================================
    6. CARREGAMENTO DINÂMICO DE CONTEÚDO (CMS)
